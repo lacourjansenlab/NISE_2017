@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <math.h>
 #include <string.h>
 #include <time.h>
@@ -18,6 +19,7 @@
 void mcfret(t_non *non){
     int nn2;
     int segments;
+    size_t response_size;
     /* Response functions for emission and absorption: real and imaginary part*/
     float *re_Abs,*im_Abs;
     float *re_Emi,*im_Emi;
@@ -30,16 +32,23 @@ void mcfret(t_non *non){
     float *coherence_matrix;
     float *ave_vecr;
 
-    /* Allocate memory for the response functions */
+    /* Compute system size and look out for overflows */
     nn2=non->singles*non->singles;
-    re_Abs=(float *)calloc(nn2*non->tmax1,sizeof(float));
-    im_Abs=(float *)calloc(nn2*non->tmax1,sizeof(float));
-    re_Emi=(float *)calloc(nn2*non->tmax1,sizeof(float));
-    im_Emi=(float *)calloc(nn2*non->tmax1,sizeof(float));
-    J=(float *)calloc(nn2,sizeof(float));
-    E=(float *)calloc(non->singles,sizeof(float));
-    ave_vecr=(float *)calloc(non->singles*non->singles,sizeof(float));
+    if (non->tmax1 != 0 && (size_t)nn2 > SIZE_MAX/(size_t)non->tmax1){
+        printf("The system size caused an overflow. Try lowering the runtime parameter.\n");
+        printf("For the number of singles used (%d), a runtime larger than %zu would result in an overflow.\n",non->singles, SIZE_MAX/(size_t)nn2);
+        exit(1);
+    }
+    response_size = (size_t)nn2*(size_t)non->tmax1;
 
+    /* Allocate memory for the response functions */
+    re_Abs=(float *)safe_calloc(response_size,sizeof(float),"mcfret.c: re_Abs");
+    im_Abs=(float *)safe_calloc(response_size,sizeof(float),"mcfret.c: im_Abs");
+    re_Emi=(float *)safe_calloc(response_size,sizeof(float),"mcfret.c: re_Emi");
+    im_Emi=(float *)safe_calloc(response_size,sizeof(float),"mcfret.c: im_Emi");
+    J=(float *)safe_calloc(nn2,sizeof(float),"mcfret.c: J");
+    E=(float *)safe_calloc(non->singles,sizeof(float),"mcfret.c: E");
+    ave_vecr=(float *)safe_calloc(nn2,sizeof(float),"mcfret.c: ave_vecr");
     /* The rate matrix is determined by the integral over t1 for */
     /* Tr [ J * Abs(t1) * J * Emi(t1) ] */
 
@@ -182,6 +191,7 @@ void mcfret_propagation_segmented(float *re_S_1,float *im_S_1,t_non *non){
     /* Define variables and arrays */
     /* Integers */
     int nn2;
+    size_t response_size;
     int itime,N_samples;
     int samples;
     int x,ti,tj,i,j;
@@ -237,7 +247,10 @@ void mcfret_propagation_segmented(float *re_S_1,float *im_S_1,t_non *non){
     /* time-independent and only one snapshot is stored */
     read_coupling(non,C_traj,mu_traj,Hamil_i_e,mu_xyz);
 
-    clearvec(re_S_1,non->singles*non->singles*non->tmax1);
+    nn2=non->singles*non->singles;
+    response_size = (size_t)nn2*(size_t)non->tmax1;
+
+    clearvec(re_S_1,response_size);
     
     int N_i, N, si;
     int *H_indices_si;
@@ -336,9 +349,9 @@ void mcfret_propagation_segmented(float *re_S_1,float *im_S_1,t_non *non){
     }
 
     /* Normalize response */
-    for (t1=0;t1<non->tmax1*non->singles*non->singles;t1++){
-        re_S_1[t1]=re_S_1[t1]/samples;
-        im_S_1[t1]=im_S_1[t1]/samples;
+    for (size_t index=0;index<response_size;index++){
+        re_S_1[index]=re_S_1[index]/samples;
+        im_S_1[index]=im_S_1[index]/samples;
     }
 
     fclose(H_traj);
@@ -349,12 +362,12 @@ void mcfret_propagation_segmented(float *re_S_1,float *im_S_1,t_non *non){
     /* Save time domain response */
     absorption_matrix=fopen("TD_absorption_matrix.dat","w");
     fprintf(absorption_matrix,"Samples %d\n",samples);
-    fprintf(absorption_matrix,"Dimension %d\n",non->singles*non->singles*non->tmax1);
-    for (t1=0;t1<non->tmax1;t1++){
-        fprintf(absorption_matrix,"%f ",t1*non->deltat);
+    fprintf(absorption_matrix,"Dimension %d\n",response_size);
+    for (size_t index=0;index<non->tmax1;index++){
+        fprintf(absorption_matrix,"%f ",index*non->deltat);
 	    for (i=0;i<non->singles;i++){
 	        for (j=0;j<non->singles;j++){
-	            fprintf(absorption_matrix,"%e %e ",re_S_1[t1*non->singles*non->singles+i*non->singles+j],im_S_1[t1*non->singles*non->singles+i*non->singles+j]);
+	            fprintf(absorption_matrix,"%e %e ",re_S_1[index*(size_t)nn2+i*non->singles+j],im_S_1[index*(size_t)nn2+i*non->singles+j]);
 	        }
 	    }
 	    fprintf(absorption_matrix,"\n");
@@ -374,6 +387,7 @@ void mcfret_response_function(float *re_S_1,float *im_S_1,t_non *non,int emissio
     /* Define variables and arrays */
     /* Integers */
     int nn2;
+    size_t response_size;
     int itime,N_samples;
     int samples;
     int x,ti,tj,i,j;
@@ -407,10 +421,13 @@ void mcfret_response_function(float *re_S_1,float *im_S_1,t_non *non,int emissio
     FILE *Cfile;
     FILE *absorption_matrix; 
 
+    nn2=non->singles*non->singles;
+    response_size = (size_t)nn2*(size_t)non->tmax1;
+
     /* Allocate memory for all the variables */
     /* Allocating memory for the real and imaginary part of the wave function that we need to propagate */
-    vecr=(float *)calloc(non->singles*non->singles,sizeof(float));	
-    veci=(float *)calloc(non->singles*non->singles,sizeof(float));
+    vecr=(float *)calloc(nn2,sizeof(float));	
+    veci=(float *)calloc(nn2,sizeof(float));
     mu_xyz=(float *)calloc(non->singles*3,sizeof(float));
     Hamil_i_e=(float *)calloc((non->singles+1)*non->singles/2,sizeof(float));
     /* Open Trajectory files */
@@ -432,7 +449,7 @@ void mcfret_response_function(float *re_S_1,float *im_S_1,t_non *non,int emissio
     /* time-independent and only one snapshot is stored */
     read_coupling(non,C_traj,mu_traj,Hamil_i_e,mu_xyz);
 
-    clearvec(re_S_1,non->singles*non->singles*non->tmax1);
+    clearvec(re_S_1,response_size);
     /* Looping over samples: Each sample represents a different starting point on the Hamiltonian trajectory */
     for (samples=non->begin;samples<non->end;samples++){
         ti=samples*non->sample;
@@ -457,12 +474,12 @@ void mcfret_response_function(float *re_S_1,float *im_S_1,t_non *non,int emissio
                 multi_projection_Hamiltonian(Hamil_i_e,non);
 
                 /* Use the provided density matrix as initial state */
-                copyvec(ave_vecr,vecr,non->singles*non->singles);
+                copyvec(ave_vecr,vecr,nn2);
             } else { 
                 unitmat(vecr,non->singles);
                 /* write_matrix_to_file("Unit.dat",vecr,non->singles); */
             }
-            clearvec(veci,non->singles*non->singles);
+            clearvec(veci,nn2);
         
             /* Loop over delay */ 
             for (t1=0;t1<non->tmax1;t1++){
@@ -509,9 +526,9 @@ void mcfret_response_function(float *re_S_1,float *im_S_1,t_non *non,int emissio
     }
 
     /* Normalize response */
-    for (t1=0;t1<non->tmax1*non->singles*non->singles;t1++){
-        re_S_1[t1]=re_S_1[t1]/samples;
-        im_S_1[t1]=im_S_1[t1]/samples;
+    for (size_t index=0;index<response_size;index++){
+        re_S_1[index]=re_S_1[index]/samples;
+        im_S_1[index]=im_S_1[index]/samples;
     }
 
     fclose(H_traj);
@@ -526,12 +543,12 @@ void mcfret_response_function(float *re_S_1,float *im_S_1,t_non *non,int emissio
         absorption_matrix=fopen("TD_emission_matrix.dat","w");
     }
     fprintf(absorption_matrix,"Samples %d\n",samples);
-    fprintf(absorption_matrix,"Dimension %d\n",non->singles*non->singles*non->tmax1);
-    for (t1=0;t1<non->tmax1;t1++){
-        fprintf(absorption_matrix,"%f ",t1*non->deltat);
+    fprintf(absorption_matrix,"Dimension %d\n",response_size);
+    for (size_t index=0;index<non->tmax1;index++){
+        fprintf(absorption_matrix,"%f ",index*non->deltat);
 	    for (i=0;i<non->singles;i++){
 	        for (j=0;j<non->singles;j++){
-	            fprintf(absorption_matrix,"%e %e ",re_S_1[t1*non->singles*non->singles+i*non->singles+j],im_S_1[t1*non->singles*non->singles+i*non->singles+j]);
+	            fprintf(absorption_matrix,"%e %e ",re_S_1[index*(size_t)nn2+i*non->singles+j],im_S_1[index*(size_t)nn2+i*non->singles+j]);
 	        }
 	    }
 	    fprintf(absorption_matrix,"\n");
