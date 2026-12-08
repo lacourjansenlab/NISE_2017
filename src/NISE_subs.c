@@ -85,7 +85,7 @@ void copyvec(float* a, float* b, int N) {
 }
 
 // Set all elements of a vector to zero
-void clearvec(float* a, int N) {
+void clearvec(float* a, size_t N) {
     int i;
     for (i = 0; i < N; i++) a[i] = 0;
 }
