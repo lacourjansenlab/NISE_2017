@@ -191,6 +191,7 @@ void mcfret_propagation_segmented(float *re_S_1,float *im_S_1,t_non *non){
     /* Define variables and arrays */
     /* Integers */
     int nn2;
+    size_t response_size;
     int itime,N_samples;
     int samples;
     int x,ti,tj,i,j;
@@ -246,7 +247,10 @@ void mcfret_propagation_segmented(float *re_S_1,float *im_S_1,t_non *non){
     /* time-independent and only one snapshot is stored */
     read_coupling(non,C_traj,mu_traj,Hamil_i_e,mu_xyz);
 
-    clearvec(re_S_1,non->singles*non->singles*non->tmax1);
+    nn2=non->singles*non->singles;
+    response_size = (size_t)nn2*(size_t)non->tmax1;
+
+    clearvec(re_S_1,response_size);
     
     int N_i, N, si;
     int *H_indices_si;
@@ -345,9 +349,9 @@ void mcfret_propagation_segmented(float *re_S_1,float *im_S_1,t_non *non){
     }
 
     /* Normalize response */
-    for (t1=0;t1<non->tmax1*non->singles*non->singles;t1++){
-        re_S_1[t1]=re_S_1[t1]/samples;
-        im_S_1[t1]=im_S_1[t1]/samples;
+    for (size_t index=0;index<response_size;index++){
+        re_S_1[index]=re_S_1[index]/samples;
+        im_S_1[index]=im_S_1[index]/samples;
     }
 
     fclose(H_traj);
@@ -358,12 +362,12 @@ void mcfret_propagation_segmented(float *re_S_1,float *im_S_1,t_non *non){
     /* Save time domain response */
     absorption_matrix=fopen("TD_absorption_matrix.dat","w");
     fprintf(absorption_matrix,"Samples %d\n",samples);
-    fprintf(absorption_matrix,"Dimension %d\n",non->singles*non->singles*non->tmax1);
-    for (t1=0;t1<non->tmax1;t1++){
-        fprintf(absorption_matrix,"%f ",t1*non->deltat);
+    fprintf(absorption_matrix,"Dimension %d\n",response_size);
+    for (size_t index=0;index<non->tmax1;index++){
+        fprintf(absorption_matrix,"%f ",index*non->deltat);
 	    for (i=0;i<non->singles;i++){
 	        for (j=0;j<non->singles;j++){
-	            fprintf(absorption_matrix,"%e %e ",re_S_1[t1*non->singles*non->singles+i*non->singles+j],im_S_1[t1*non->singles*non->singles+i*non->singles+j]);
+	            fprintf(absorption_matrix,"%e %e ",re_S_1[index*(size_t)nn2+i*non->singles+j],im_S_1[index*(size_t)nn2+i*non->singles+j]);
 	        }
 	    }
 	    fprintf(absorption_matrix,"\n");
